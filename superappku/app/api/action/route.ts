@@ -160,7 +160,13 @@ export async function POST(req: NextRequest) {
           return { ...order, driverInfo: info[0] };
         }),
       );
-      return ok({ profile, restos, orders: enriched, driver, offers });
+      const visibleRestos = profile.role === "consumer"
+        ? restos?.filter((resto) => !resto.demo || !(
+            (resto.name === "Nasi Daun Padalarang" && resto.point?.label === "Demo · Stasiun Padalarang") ||
+            (resto.name === "Kedai Sore Jatimekar" && resto.point?.label === "Demo · Jatimekar")
+          ))
+        : restos;
+      return ok({ profile, restos: visibleRestos, orders: enriched, driver, offers });
     }
     if (action === "search") {
       const query = z.string().trim().min(2).max(200).parse(body.query);
@@ -377,11 +383,6 @@ export async function POST(req: NextRequest) {
           .select("id")
           .single(),
       );
-      return ok();
-    }
-    if (action === "seed") {
-      requireRole("owner");
-      data(await db.rpc("seed_catalog"));
       return ok();
     }
     return fail("Tindakan tidak dikenal.", 404);

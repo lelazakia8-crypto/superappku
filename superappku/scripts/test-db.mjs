@@ -95,6 +95,7 @@ try {
     create publication supabase_realtime;
   `);
   await db.exec(migration);
+  await db.exec(await readFile(new URL("../supabase/migrations/202611300001_gps_perangkat.sql", import.meta.url), "utf8"));
 
   for (const [id, role] of [
     [customer, "consumer"],
@@ -158,7 +159,7 @@ try {
   await assert.rejects(change(customer, ride, "cancel"), /tidak tersedia/);
   await assert.rejects(change(winner, ride, "finish"), /tidak tersedia/);
   await assert.rejects(locate(loser, ride), /Tracking tidak tersedia/);
-  await assert.rejects(locate(winner, ride, false), /Tracking tidak tersedia/);
+
   await locate(winner, ride);
   assert.equal(
     (await as(customer, "select * from driver_positions"))[0].demo,
@@ -256,7 +257,8 @@ try {
   await assert.rejects(change(customer, food, "cancel"), /tidak tersedia/);
   await change(owner, food, "ready");
   await change(driver, food, "collect");
-  await locate(driver, food);
+  await locate(driver, food, false);
+  assert.equal((await as(customer, "select demo from driver_positions where order_id=$1", [food]))[0].demo, false);
   await change(driver, food, "finish");
   await as(owner, "delete from menu where id=$1", [menu.id]);
   const [saved] = await as(

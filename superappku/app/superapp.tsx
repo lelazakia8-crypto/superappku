@@ -1228,15 +1228,40 @@ function Booking({
     }, "Pesanan berhasil dibuat.");
     if (success) onOrder(id);
   }
+  const tripMap = (
+    <MapView
+      demo={checkoutDemo}
+      points={[from, destination].filter((p): p is Point => Boolean(p))}
+      destinationOnly={!from && Boolean(destination)}
+      route={quote?.route}
+    />
+  );
   return (
     <section>
       <button className="text-button" onClick={back}>
         <ArrowLeft size={17} /> Kembali
       </button>
       <h1>{food ? "Checkout" : "Pesan Ojek"}</h1>
+      {!food && (
+        <section className="ride-map" aria-label="Peta perjalanan ojek">
+          {tripMap}
+          <div className="ride-map-key">
+            <span><b>A</b> Titik jemput</span>
+            <span><b>B</b> Tujuan</span>
+            <span role="status">
+              {quoting
+                ? "Menghitung rute…"
+                : quote
+                  ? `${km(quote.meters)} · ${Math.max(1, Math.ceil(quote.seconds / 60))} menit`
+                  : "Pilih titik jemput dan tujuan"}
+            </span>
+          </div>
+        </section>
+      )}
       <div className="split">
         <div className="panel">
-          {checkoutDemo && <span className="badge orange">Mode Demo</span>}
+          {!food && <h2>Lokasi perjalanan</h2>}
+          {food && checkoutDemo && <span className="badge orange">Mode Demo</span>}
           {!checkoutDemo && !mapsReady && (
             <p className="notice">
               Peta belum dikonfigurasi. Aktifkan Mode Demo.
@@ -1313,11 +1338,7 @@ function Booking({
           )}
         </div>
         <div className="panel">
-          <MapView
-            demo={checkoutDemo}
-            points={[from, destination].filter((p): p is Point => Boolean(p))}
-            route={quote?.route}
-          />
+          {food && tripMap}
           <h2>{food ? "Rincian pembayaran" : "Rincian tarif"}</h2>
           {quote ? (
             <>

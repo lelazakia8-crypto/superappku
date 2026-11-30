@@ -1111,3 +1111,60 @@ input[type="checkbox"] {
 .demo-photo.bottom-right {
   background-position: right bottom;
 }
+
+.ride-map {
+  margin-bottom: 1rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.ride-map > .map,
+.ride-map > .demo-map {
+  height: clamp(240px, 46vw, 380px);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.ride-map-key {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.85rem;
+}
+
+.ride-map-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ride-map-key b {
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  color: white;
+  background: #0b504c;
+  border-radius: 50%;
+}
+
+.ride-map-key span:nth-child(2) b {
+  background: #a34824;
+}
+
+.ride-map-key [role="status"] {
+  color: var(--muted);
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .ride-map-key [role="status"] {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

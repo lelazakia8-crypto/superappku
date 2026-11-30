@@ -119,9 +119,29 @@ export const roleNames: Record<Role, string> = {
   driver: "Driver",
   owner: "Pemilik Resto",
 };
+export const demoBounds = [107.25, -6.93, 107.59, -6.67] as const;
+
 export const demoPoints: Point[] = [
-  { label: "Demo · Stasiun Padalarang", lng: 107.4969, lat: -6.8429 },
-  { label: "Demo · Alun-alun Padalarang", lng: 107.474, lat: -6.8411 },
-  { label: "Demo · Cipeundeuy", lng: 107.344, lat: -6.736 },
-  { label: "Demo · Jatimekar", lng: 107.317, lat: -6.745 },
+  // Koordinat Kampung Jatimekar, Peta RBI / SINAR BIG toponim 93711.
+  { label: "Kampung Jatimekar", lng: 107.373313, lat: -6.742676 },
+  // Titik tengah Plus Code 6P597966+5J8 dan 6P597C5R+C73 dari Waze.
+  { label: "Pasar Cipendeuy Barat Bandung", lng: 107.361578, lat: -6.739588 },
+  { label: "Pasar Induk Cikalong Wetan", lng: 107.440672, lat: -6.741487 },
+  // Titik perhentian OpenStreetMap node 10694595318, melalui Mapcarta.
+  { label: "Stasiun Sasaksaat", lng: 107.43149, lat: -6.77908 },
+  // Pasar Tagog: alamat Waze dan koordinat SejarahAlamat, Jl. Raya Purwakarta No. 20.
+  { label: "Pasar Tagog Padalarang", lng: 107.4858, lat: -6.8405 },
+  // Koordinat kompleks Stasiun Padalarang.
+  { label: "Stasiun Padalarang", lng: 107.497328, lat: -6.843025 },
+  // Peta titik posko Pemerintah Provinsi Jawa Barat (Barata).
+  { label: "Underpass Simpang Padalarang", lng: 107.493432, lat: -6.848643 },
 ];
+
+export function findDemoPlaces(query: string): Point[] {
+  const normalize = (value: string) =>
+    value.toLowerCase().replace(/[^a-z0-9]/g, "").replaceAll("cipendeuy", "cipeundeuy");
+  const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean);
+  return demoPoints.filter(({ label }) =>
+    terms.every((term) => normalize(label).includes(term)),
+  );
+}

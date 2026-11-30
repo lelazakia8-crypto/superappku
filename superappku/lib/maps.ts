@@ -1,4 +1,4 @@
-import { demoPoints, type Point } from "./shared";
+import { demoBounds, findDemoPlaces, type Point } from "./shared";
 
 const center = [107.437, -6.798];
 function bounds() {
@@ -23,7 +23,7 @@ function bounds() {
 
 function ensureArea(point: Point, label: string, demo: boolean) {
   const [west, south, east, north] = demo
-    ? [107.25, -6.93, 107.59, -6.67]
+    ? demoBounds
     : bounds();
   if (
     point.lng < west ||
@@ -66,10 +66,7 @@ export async function searchPlaces(
   query: string,
   demo: boolean,
 ): Promise<Point[]> {
-  if (demo)
-    return demoPoints.filter((point) =>
-      point.label.toLowerCase().includes(query.toLowerCase()),
-    );
+  if (demo) return findDemoPlaces(query);
   const data = await mapbox("/search/geocode/v6/forward", {
     q: query,
     language: "id",

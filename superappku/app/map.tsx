@@ -2,17 +2,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as MapInstance, Marker, GeoJSONSource } from "mapbox-gl";
 import { MapPin, LocateFixed, Search } from "lucide-react";
-import { demoPoints, type Point, type Quote } from "@/lib/shared";
+import { demoBounds, demoPoints, findDemoPlaces, type Point, type Quote } from "@/lib/shared";
 import { api } from "@/lib/browser";
 
 type MarkerPoint = Pick<Point, "lat" | "lng">;
+const endpointColor = (destination: boolean) =>
+  destination ? "#a34824" : "#0b504c";
 function DemoMap({
   points,
   route,
   driver,
   onPick,
+  destinationOnly = false,
 }: {
   points: Point[];
+  destinationOnly?: boolean;
   route?: Quote["route"];
   driver?: MarkerPoint;
   onPick?: (point: Point) => void;
@@ -51,7 +55,7 @@ function DemoMap({
                 const lat =
                   north -
                   ((event.clientY - rect.top) / rect.height) * (north - south);
-                onPick({ lng, lat, label: "Demo · Pin pilihan" });
+                onPick({ lng, lat, label: `Titik pin · ${lat.toFixed(5)}, ${lng.toFixed(5)}` });
               }
             : undefined
         }
@@ -80,13 +84,14 @@ function DemoMap({
         )}
         {points.map(({ lng, lat }, i) => {
           const [x, y] = xy(lng, lat);
+          const isDestination = destinationOnly || i === 1;
           return (
             <g key={i}>
               <circle
                 cx={x}
                 cy={y}
                 r="10"
-                fill="#0b504c"
+                fill={endpointColor(isDestination)}
                 stroke="white"
                 strokeWidth="3"
               />
@@ -97,7 +102,7 @@ function DemoMap({
                 fontSize="10"
                 textAnchor="middle"
               >
-                {i + 1}
+                {isDestination ? "B" : "A"}
               </text>
             </g>
           );
@@ -127,8 +132,10 @@ export function MapView({
   driver,
   demo,
   onPick,
+  destinationOnly = false,
 }: {
   points: Point[];
+  destinationOnly?: boolean;
   route?: Quote["route"];
   driver?: MarkerPoint;
   demo: boolean;
@@ -136,14 +143,26 @@ export function MapView({
 }) {
   if (demo)
     return (
-      <DemoMap points={points} route={route} driver={driver} onPick={onPick} />
+      <DemoMap
+        points={points}
+        route={route}
+        driver={driver}
+        onPick={onPick}
+        destinationOnly={destinationOnly}
+      />
     );
   if (!process.env.NEXT_PUBLIC_MAPBOX_TOKEN)
     return (
       <p className="notice">Token peta belum tersedia. Gunakan Mode Demo.</p>
     );
   return (
-    <RealMap points={points} route={route} driver={driver} onPick={onPick} />
+    <RealMap
+        points={points}
+        route={route}
+        driver={driver}
+        onPick={onPick}
+        destinationOnly={destinationOnly}
+      />
   );
 }
 function RealMap({
@@ -151,8 +170,10 @@ function RealMap({
   route,
   driver,
   onPick,
+  destinationOnly = false,
 }: {
   points: Point[];
+  destinationOnly?: boolean;
   route?: Quote["route"];
   driver?: MarkerPoint;
   onPick?: (point: Point) => void;
@@ -213,9 +234,9 @@ function RealMap({
       if (cancelled || !map.current) return;
       const instance = map.current;
       markers.current.forEach((marker) => marker.remove());
-      markers.current = points.map((p) => {
+      markers.current = points.map((p, index) => {
         const marker = new mb.Marker({
-          color: "#14695d",
+          color: endpointColor(destinationOnly || index === 1),
           draggable: Boolean(picker.current),
         })
           .setLngLat([p.lng, p.lat])
@@ -267,7 +288,7 @@ function RealMap({
     return () => {
       cancelled = true;
     };
-  }, [ready, points, route]);
+  }, [ready, points, route, destinationOnly]);
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -315,8 +336,16 @@ export function LocationField({
   const [results, setResults] = useState<Point[]>([]);
   const [message, setMessage] = useState("");
   const [pin, setPin] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [gpsMessage, setGpsMessage] = useState("");
+  const gpsRequest = useRef(0);
+
+  useEffect(() => {
+    return () => { ++gpsRequest.current; };
+  }, []);
   useEffect(() => {
     if (
+      locating ||
       query.trim().length < 2 ||
       (value && value.label === query) ||
       (!demo && !mapsReady)
@@ -325,12 +354,10 @@ export function LocationField({
     let cancelled = false;
     const timer = setTimeout(() => {
       if (demo) {
-        const matches = demoPoints.filter((p) =>
-          p.label.toLowerCase().includes(query.trim().toLowerCase()),
-        );
+        const matches = findDemoPlaces(query);
         setResults(matches);
         setMessage(
-          matches.length ? "" : "Alamat demo tidak ditemukan. Pilih lewat pin.",
+          matches.length ? "" : "Tempat belum ada di daftar. Gunakan GPS atau pilih pin.",
         );
         return;
       }
@@ -353,35 +380,51 @@ export function LocationField({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, value, demo, mapsReady]);
+  }, [query, value, demo, mapsReady, locating]);
   const select = (p: Point) => {
+    ++gpsRequest.current;
+    setLocating(false);
+    setGpsMessage("");
     onChange(p);
     setQuery(p.label);
     setResults([]);
     setMessage("");
   };
   function gps() {
-    if (!navigator.geolocation) {
-      setMessage("GPS tidak tersedia di perangkat ini.");
+    if (!window.isSecureContext || !navigator.geolocation) {
+      setGpsMessage("Lokasi perangkat tidak tersedia. Buka aplikasi lewat HTTPS di browser yang mendukung GPS.");
       return;
     }
-    setMessage("Mencari posisi perangkat…");
+    const request = ++gpsRequest.current;
+    setLocating(true);
+    setResults([]);
+    setGpsMessage("Mencari posisi perangkat…");
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) =>
+      ({ coords }) => {
+        if (request !== gpsRequest.current) return;
+        const { latitude: lat, longitude: lng } = coords;
+        const [west, south, east, north] = demoBounds;
+        if (demo && (lng < west || lng > east || lat < south || lat > north)) {
+          setLocating(false);
+          setGpsMessage("Lokasi perangkat di luar area demo. Pilih tempat atau pin di sekitar Jatimekar–Padalarang.");
+          return;
+        }
         select({
-          lat: coords.latitude,
-          lng: coords.longitude,
-          label:
-            "Lokasi GPS · " +
-            coords.latitude.toFixed(5) +
-            ", " +
-            coords.longitude.toFixed(5),
-        }),
-      () =>
-        setMessage(
-          "GPS tidak tersedia atau izin ditolak. Gunakan pencarian atau pin.",
-        ),
-      { enableHighAccuracy: true, timeout: 12000 },
+          lat,
+          lng,
+          label: `Lokasi saya · ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        });
+      },
+      (error) => {
+        if (request !== gpsRequest.current) return;
+        setLocating(false);
+        setGpsMessage(
+          error.code === 1
+            ? "Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini di browser, lalu coba lagi."
+            : "Posisi belum didapat. Aktifkan lokasi di perangkat atau pilih tempat dari daftar.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
   }
   return (
@@ -391,9 +434,12 @@ export function LocationField({
         <span className="input-icon">
           <Search size={17} />
           <input
-            placeholder="Ketik nama tempat atau alamat"
+            placeholder={demo ? "Contoh: Pasar Cipeundeuy" : "Ketik nama tempat atau alamat"}
             value={value?.label ?? query}
             onChange={(e) => {
+              ++gpsRequest.current;
+              setLocating(false);
+              setGpsMessage("");
               onChange(null);
               setQuery(e.target.value);
               setResults([]);
@@ -416,10 +462,10 @@ export function LocationField({
           ))}
         </div>
       )}
-      {message && <small role="status">{message}</small>}
+      {(gpsMessage || message) && <small role="status">{gpsMessage || message}</small>}
       <div className="mini-actions">
-        <button type="button" className="text-button" onClick={gps}>
-          <LocateFixed size={16} /> Pakai GPS
+        <button type="button" className="text-button" onClick={gps} disabled={locating}>
+          <LocateFixed size={16} /> {locating ? "Mencari lokasi…" : "Gunakan lokasi saya (GPS)"}
         </button>
         <button
           type="button"
@@ -429,11 +475,21 @@ export function LocationField({
           <MapPin size={16} /> {pin ? "Tutup peta pin" : "Pilih pin"}
         </button>
       </div>
-      {demo && !value && (
+      {value && (
+        <a
+          className="text-button"
+          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${value.lat},${value.lng}`)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Buka titik di Google Maps
+        </a>
+      )}
+      {demo && !value && !query.trim() && !locating && (
         <div className="chips">
           {demoPoints.map((p) => (
             <button type="button" key={p.label} onClick={() => select(p)}>
-              {p.label.replace("Demo · ", "")}
+              {p.label}
             </button>
           ))}
         </div>

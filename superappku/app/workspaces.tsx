@@ -161,7 +161,7 @@ export function OrderCard({
           </p>
           <p className="tracking-state" role="status">
             {position
-              ? (position.demo ? "Posisi simulasi · " : "Posisi driver · ") +
+              ? (position.demo ? "Posisi simulasi · " : "GPS perangkat driver · ") +
                 time(position.updated_at) +
                 (now - new Date(position.updated_at).getTime() > 20000
                   ? " · belum ada pembaruan terbaru"
@@ -284,11 +284,9 @@ export function OrderCard({
 }
 
 function DriverTracking({ order }: { order: Order }) {
-  const [simulate, setSimulate] = useState(false);
+  const [source, setSource] = useState<"gps" | "simulation" | null>(null);
   const [notice, setNotice] = useState(
-    order.demo
-      ? "Mulai simulasi untuk mengirim lokasi ke konsumen."
-      : "Menunggu izin lokasi perangkat…",
+    "Pilih cara berbagi lokasi dengan konsumen.",
   );
   const { id, demo, pickup, destination, state } = order;
   const [visible, setVisible] = useState(true);
@@ -299,17 +297,18 @@ function DriverTracking({ order }: { order: Order }) {
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
   useEffect(() => {
-    if (!visible || (demo && !simulate)) return;
+    if (!visible || !source) return;
+    const simulated = source === "simulation";
     let alive = true;
     let last = 0;
     const send = (lat: number, lng: number) => {
       if (!alive || !navigator.onLine || Date.now() - last < 3000) return;
       last = Date.now();
-      api("position", { id, lat, lng, demo })
+      api("position", { id, lat, lng, demo: simulated })
         .then(() => {
           if (alive)
             setNotice(
-              demo
+              simulated
                 ? "Posisi simulasi dikirim ke konsumen."
                 : "Lokasi GPS dikirim ke konsumen.",
             );
@@ -318,7 +317,7 @@ function DriverTracking({ order }: { order: Order }) {
           if (alive) setNotice(e.message);
         });
     };
-    if (demo) {
+    if (simulated) {
       let step = 0;
       const tick = () => {
         const frac = Math.min(step++ / 12, 1);
@@ -367,9 +366,8 @@ function DriverTracking({ order }: { order: Order }) {
     };
   }, [
     id,
-    demo,
+    source,
     visible,
-    simulate,
     state,
     pickup.lng,
     pickup.lat,
@@ -384,17 +382,28 @@ function DriverTracking({ order }: { order: Order }) {
           ? notice
           : "Pengiriman lokasi dijeda saat halaman tidak aktif."}
       </p>
-      {demo && (
+      <div className="mini-actions">
         <button
           className="button secondary"
           onClick={() => {
-            setSimulate(!simulate);
-            if (simulate) setNotice("Simulasi dijeda.");
+            setSource(source === "gps" ? null : "gps");
+            setNotice(source === "gps" ? "Pembaruan GPS dijeda." : "Menunggu izin lokasi perangkat…");
           }}
         >
-          {simulate ? "Jeda simulasi" : "Jalankan simulasi lokasi"}
+          {source === "gps" ? "Jeda GPS" : "Pakai GPS perangkat"}
         </button>
-      )}
+        {demo && (
+          <button
+            className="button secondary"
+            onClick={() => {
+              setSource(source === "simulation" ? null : "simulation");
+              setNotice(source === "simulation" ? "Simulasi dijeda." : "Menyiapkan simulasi…");
+            }}
+          >
+            {source === "simulation" ? "Jeda simulasi" : "Jalankan simulasi lokasi"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -725,13 +734,19 @@ function MenuEditor({
     const form = new FormData(e.currentTarget);
     if (
       await perform(async () => {
+        const rawPrice = String(form.get("price") ?? "").trim();
+        const validFormat = /^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/.test(rawPrice);
+        const price = Number(rawPrice.replaceAll(".", ""));
+        if (!validFormat || !Number.isSafeInteger(price) || price < 1 || price > 10000000) {
+          throw new Error("Masukkan harga antara Rp1 dan Rp10.000.000, misalnya 15000 atau 15.000.");
+        }
         const photo = await upload(form.get("photo") as File, owner);
         await api("menu", {
           id: current?.id,
           restaurant_id: resto.id,
           name: form.get("name"),
           description: form.get("description"),
-          price: Number(form.get("price")),
+          price,
           available: form.has("available"),
           photo: photo ?? current?.photo ?? null,
         });
@@ -759,12 +774,11 @@ function MenuEditor({
           Harga (rupiah)
           <input
             name="price"
-            type="number"
-            min={1}
-            step={1}
-            max={10000000}
+            type="text"
+            inputMode="numeric"
+            placeholder="Contoh: 15.000"
             required
-            defaultValue={current?.price}
+            defaultValue={current?.price.toLocaleString("id-ID")}
           />
         </label>
       </div>
@@ -878,21 +892,7 @@ export function OwnerPanel({
             ? "Atur profil resto dan ketersediaan menu."
             : "Buat resto pertama untuk mulai menerima pesanan."}
         </p>
-        <button
-          className="button secondary"
-          disabled={busy}
-          onClick={async () => {
-            if (
-              await perform(
-                () => api("seed"),
-                "Resto dan menu fiktif sudah tersedia.",
-              )
-            )
-              setRestaurant(null);
-          }}
-        >
-          Isi katalog demo
-        </button>
+
       </div>
       {restaurant && (
         <RestaurantEditor
