@@ -62,11 +62,52 @@ async function mapbox(path: string, params: Record<string, string>) {
   return response.json();
 }
 
+async function searchDemoPlaces(query: string): Promise<Point[]> {
+  const local = findDemoPlaces(query).slice(0, 6);
+  if (query.length < 3 || local.length === 6) return local;
+
+  const url = new URL("/api/", "https://photon.komoot.io");
+  url.search = new URLSearchParams({
+    q: query,
+    bbox: demoBounds.join(","),
+    limit: "6",
+  }).toString();
+
+  try {
+    const response = await fetch(url, {
+      next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!response.ok) throw new Error("Pencarian peta sedang tidak tersedia.");
+    const data: {
+      features: {
+        geometry: { coordinates: [number, number] };
+        properties: { name?: string; street?: string; district?: string; city?: string };
+      }[];
+    } = await response.json();
+    const results = [...local];
+    const [west, south, east, north] = demoBounds;
+    for (const { geometry, properties } of data.features) {
+      const [lng, lat] = geometry.coordinates;
+      if (lng < west || lng > east || lat < south || lat > north) continue;
+      const name = properties.name || properties.street;
+      if (!name || results.some((point) => Math.hypot(point.lng - lng, point.lat - lat) < 0.0003)) continue;
+      const label = [...new Set([name, properties.district, properties.city].filter(Boolean))].join(", ");
+      results.push({ lng, lat, label });
+      if (results.length === 6) break;
+    }
+    return results;
+  } catch {
+    if (local.length) return local;
+    throw new Error("Pencarian peta sedang tidak tersedia. Coba lagi atau pilih pin.");
+  }
+}
+
 export async function searchPlaces(
   query: string,
   demo: boolean,
 ): Promise<Point[]> {
-  if (demo) return findDemoPlaces(query);
+  if (demo) return searchDemoPlaces(query);
   const data = await mapbox("/search/geocode/v6/forward", {
     q: query,
     language: "id",

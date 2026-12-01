@@ -366,14 +366,8 @@ export function LocationField({
       return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      if (demo) {
-        const matches = findDemoPlaces(query);
-        setResults(matches);
-        setMessage(
-          matches.length ? "" : "Tempat belum ada di daftar. Gunakan GPS atau pilih pin.",
-        );
-        return;
-      }
+      if (demo) setResults(findDemoPlaces(query).slice(0, 6));
+      setMessage("Mencari tempat di peta…");
       api<Point[]>("search", { query, demo })
         .then((items) => {
           if (!cancelled) {
@@ -388,7 +382,7 @@ export function LocationField({
         .catch((e) => {
           if (!cancelled) setMessage(e.message);
         });
-    }, 350);
+    }, 500);
     return () => {
       cancelled = true;
       clearTimeout(timer);

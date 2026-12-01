@@ -122,10 +122,20 @@ export const roleNames: Record<Role, string> = {
 export const demoBounds = [107.25, -6.93, 107.59, -6.67] as const;
 
 export const demoPoints: Point[] = [
+  // Pin Desa Jatimekar dari tautan Google Maps pengguna.
+  { label: "Desa Jatimekar, Cipeundeuy", lng: 107.376013, lat: -6.7491378 },
+  { label: "Desa Nanggeleng, Cipeundeuy", lng: 107.3539, lat: -6.7772 },
+  // Koordinat sekolah dari Data Pendidikan Kemendikdasmen.
+  { label: "SMP Negeri 1 Cipeundeuy", lng: 107.3608, lat: -6.7373 },
+  { label: "SMA Negeri 1 Cipeundeuy", lng: 107.366, lat: -6.7624 },
+  { label: "SMA Negeri 1 Cikalong Wetan", lng: 107.443, lat: -6.7476 },
+  { label: "SD Negeri 2 Nanggeleng", lng: 107.3661, lat: -6.7634 },
+  { label: "SD Negeri 1 Cikalong Wetan", lng: 107.4354, lat: -6.7355 },
+  { label: "SD Negeri 1 Cipeundeuy, Padalarang", lng: 107.4983, lat: -6.8588 },
   // Koordinat Kampung Jatimekar, Peta RBI / SINAR BIG toponim 93711.
   { label: "Kampung Jatimekar", lng: 107.373313, lat: -6.742676 },
   // Titik tengah Plus Code 6P597966+5J8 dan 6P597C5R+C73 dari Waze.
-  { label: "Pasar Cipendeuy Barat Bandung", lng: 107.361578, lat: -6.739588 },
+  { label: "Pasar Cipeundeuy, Bandung Barat", lng: 107.361578, lat: -6.739588 },
   { label: "Pasar Induk Cikalong Wetan", lng: 107.440672, lat: -6.741487 },
   // Titik perhentian OpenStreetMap node 10694595318, melalui Mapcarta.
   { label: "Stasiun Sasaksaat", lng: 107.43149, lat: -6.77908 },
@@ -139,9 +149,16 @@ export const demoPoints: Point[] = [
 
 export function findDemoPlaces(query: string): Point[] {
   const normalize = (value: string) =>
-    value.toLowerCase().replace(/[^a-z0-9]/g, "").replaceAll("cipendeuy", "cipeundeuy");
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+      .replaceAll("cipendeuy", "cipeundeuy")
+      .replaceAll("ckw", "cikalongwetan")
+      .replace(/^(sma|smp|sd)negeri/, "$1n");
+  const phrase = normalize(query);
   const terms = query.trim().split(/\s+/).map(normalize).filter(Boolean);
   return demoPoints.filter(({ label }) =>
+    normalize(label).includes(phrase) ||
     terms.every((term) => normalize(label).includes(term)),
   );
 }
