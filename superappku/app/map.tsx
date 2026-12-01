@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { Map as MapInstance, Marker, GeoJSONSource } from "mapbox-gl";
+import type { Map as StreetMap, LayerGroup, CircleMarker } from "leaflet";
 import { MapPin, LocateFixed, Search } from "lucide-react";
 import { demoBounds, demoPoints, findDemoPlaces, type Point, type Quote } from "@/lib/shared";
 import { api } from "@/lib/browser";
@@ -16,113 +17,125 @@ function DemoMap({
   destinationOnly = false,
 }: {
   points: Point[];
-  destinationOnly?: boolean;
   route?: Quote["route"];
   driver?: MarkerPoint;
   onPick?: (point: Point) => void;
+  destinationOnly?: boolean;
 }) {
-  const coords = [
-    ...(route || []),
-    ...points.map((p) => [p.lng, p.lat]),
-    ...(driver ? [[driver.lng, driver.lat]] : []),
-  ];
-  const range =
-    coords.length > 1
-      ? coords
-      : [...coords, [107.305, -6.728], [107.51, -6.852]];
-  const west = Math.min(...range.map((p) => p[0])) - 0.009;
-  const east = Math.max(...range.map((p) => p[0])) + 0.009;
-  const south = Math.min(...range.map((p) => p[1])) - 0.009;
-  const north = Math.max(...range.map((p) => p[1])) + 0.009;
-  const xy = (lng: number, lat: number) => [
-    ((lng - west) / (east - west)) * 600,
-    ((north - lat) / (north - south)) * 300,
-  ];
+  const container = useRef<HTMLDivElement>(null);
+  const map = useRef<StreetMap | null>(null);
+  const trip = useRef<LayerGroup | null>(null);
+  const driverDot = useRef<CircleMarker | null>(null);
+  const picker = useRef(onPick);
+  const [ready, setReady] = useState(false);
+  const [tileError, setTileError] = useState(false);
+
+  useEffect(() => { picker.current = onPick; }, [onPick]);
+  useEffect(() => {
+    let active = true;
+    import("leaflet").then((leaflet) => {
+      if (!active || !container.current) return;
+      const instance = leaflet.map(container.current, { maxZoom: 19 })
+        .setView([-6.798, 107.437], 11);
+      map.current = instance;
+      trip.current = leaflet.layerGroup().addTo(instance);
+      leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      })
+        .on("tileerror", () => { if (active) setTileError(true); })
+        .on("tileload", () => { if (active) setTileError(false); })
+        .addTo(instance);
+      instance.on("click", ({ latlng }) => {
+        const { lat, lng } = latlng.wrap();
+        picker.current?.({
+          lat,
+          lng,
+          label: `Titik pin · ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        });
+      });
+      setReady(true);
+    }).catch(() => { if (active) setTileError(true); });
+    return () => {
+      active = false;
+      map.current?.remove();
+      map.current = null;
+      trip.current = null;
+      driverDot.current = null;
+    };
+  }, []);
+
+  const geometry = JSON.stringify({
+    points: points.map(({ lat, lng }) => [lat, lng]),
+    route: route?.map(([lng, lat]) => [lat, lng]) ?? [],
+  });
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    import("leaflet").then((leaflet) => {
+      if (!active || !map.current || !trip.current) return;
+      const { points: endpoints, route: path } = JSON.parse(geometry) as {
+        points: [number, number][];
+        route: [number, number][];
+      };
+      const layer = trip.current;
+      layer.clearLayers();
+      if (path.length > 1) {
+        leaflet.polyline(path, { color: "#107368", weight: 5, dashArray: "8 8" })
+          .addTo(layer);
+      }
+      endpoints.forEach((point, i) => {
+        const isDestination = destinationOnly || i === 1;
+        leaflet.marker(point, {
+          icon: leaflet.divIcon({
+            className: isDestination ? "osm-pin osm-pin-destination" : "osm-pin",
+            html: isDestination ? "B" : "A",
+            iconSize: [26, 26],
+            iconAnchor: [13, 13],
+          }),
+          alt: isDestination ? "Tujuan" : "Titik jemput",
+        }).addTo(layer);
+      });
+      const positions = [...endpoints, ...path];
+      if (positions.length === 1) map.current.setView(positions[0], 14);
+      if (positions.length > 1) {
+        map.current.fitBounds(leaflet.latLngBounds(positions), {
+          padding: [36, 36], maxZoom: 16, animate: false,
+        });
+      }
+    });
+    return () => { active = false; };
+  }, [ready, geometry, destinationOnly]);
+
+  const driverLat = driver?.lat;
+  const driverLng = driver?.lng;
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    import("leaflet").then((leaflet) => {
+      if (!active || !map.current) return;
+      if (driverLat === undefined || driverLng === undefined) {
+        driverDot.current?.remove();
+        driverDot.current = null;
+        return;
+      }
+      driverDot.current ??= leaflet.circleMarker([driverLat, driverLng], {
+        radius: 8, color: "#fff", weight: 2, fillColor: "#eb813c", fillOpacity: 1,
+      }).addTo(map.current);
+      driverDot.current.setLatLng([driverLat, driverLng]);
+      if (!map.current.getBounds().contains([driverLat, driverLng])) {
+        map.current.panInside([driverLat, driverLng], { padding: [28, 28], animate: false });
+      }
+    });
+    return () => { active = false; };
+  }, [ready, driverLat, driverLng]);
+
   return (
-    <div className="demo-map">
-      <svg
-        viewBox="0 0 600 300"
-        preserveAspectRatio="none"
-        role={onPick ? "presentation" : "img"}
-        aria-label="Peta skematis Mode Demo"
-        onPointerUp={
-          onPick
-            ? (event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                const lng =
-                  west +
-                  ((event.clientX - rect.left) / rect.width) * (east - west);
-                const lat =
-                  north -
-                  ((event.clientY - rect.top) / rect.height) * (north - south);
-                onPick({ lng, lat, label: `Titik pin · ${lat.toFixed(5)}, ${lng.toFixed(5)}` });
-              }
-            : undefined
-        }
-      >
-        <defs>
-          <pattern
-            id="grid"
-            width="30"
-            height="30"
-            patternUnits="userSpaceOnUse"
-          >
-            <path d="M30 0H0V30" fill="none" stroke="#cfded4" />
-          </pattern>
-        </defs>
-        <rect width="600" height="300" fill="#eaf2e9" />
-        <rect width="600" height="300" fill="url(#grid)" />
-        {route && (
-          <polyline
-            points={route.map(([lng, lat]) => xy(lng, lat).join(",")).join(" ")}
-            fill="none"
-            stroke="#14786d"
-            strokeWidth="5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        {points.map(({ lng, lat }, i) => {
-          const [x, y] = xy(lng, lat);
-          const isDestination = destinationOnly || i === 1;
-          return (
-            <g key={i}>
-              <circle
-                cx={x}
-                cy={y}
-                r="10"
-                fill={endpointColor(isDestination)}
-                stroke="white"
-                strokeWidth="3"
-              />
-              <text
-                x={x}
-                y={y + 4}
-                fill="white"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                {isDestination ? "B" : "A"}
-              </text>
-            </g>
-          );
-        })}
-        {driver &&
-          (() => {
-            const [x, y] = xy(driver.lng, driver.lat);
-            return (
-              <circle
-                cx={x}
-                cy={y}
-                r="10"
-                fill="#e27537"
-                stroke="white"
-                strokeWidth="3"
-              />
-            );
-          })()}
-      </svg>
-      <span className="map-label">Mode Demo · peta skematis</span>
+    <div className="demo-map osm-map">
+      <div ref={container} className="osm-map-canvas" aria-label="Peta jalan OpenStreetMap" />
+      <span className="map-label" role="status">
+        {tileError ? "Peta jalan gagal dimuat. Coba muat ulang." : "Mode Demo · rute simulasi"}
+      </span>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import "leaflet/dist/leaflet.css";
 import type { Metadata } from "next";
 import "mapbox-gl/dist/mapbox-gl.css";
 import "./style.css";
